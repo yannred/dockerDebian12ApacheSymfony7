@@ -1,11 +1,20 @@
 # dockerDebian12ApacheSymfony7
-Generate a docker image based on Php 8.3.2 and Debian Bookworm for Symfony 7
+Generate a docker image for Symfony 7 based on recent PHP and Debian versions (configurable via Docker build args).
 
-## Build for locally usage
-> docker build -t debian12-apache-symfony7 .
+## Build for local usage (dev)
+```bash
+docker build --target dev -t debian12-apache-symfony7:dev .
+```
 
-## Run
-> docker-compose up -d
+## Build production image
+```bash
+docker build --target prod -t debian12-apache-symfony7:prod .
+```
+
+## Run (dev target via docker-compose)
+```bash
+docker compose up -d --build
+```
 
 ## Publish on Docker hub
 

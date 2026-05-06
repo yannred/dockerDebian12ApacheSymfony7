@@ -1,107 +1,114 @@
-FROM php:8.3.14-apache-bookworm
+ARG PHP_VERSION=8.4
+ARG DEBIAN_CODENAME=trixie
+ARG PHP_IMAGE=php:${PHP_VERSION}-apache-${DEBIAN_CODENAME}
 
-ENV APACHE_DOCUMENT_ROOT=/home/web
-ENV TZ="Europe/Paris"
-ENV PHP_CHARSET="utf-8"
+FROM ${PHP_IMAGE} AS base
 
-RUN sed -ri -e 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/sites-available/*.conf
-RUN sed -ri -e 's!/var/www/!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/apache2.conf /etc/apache2/conf-available/*.conf
-#COPY "php-conf/php.ini" "/usr/local/etc/php/php.ini"
-RUN mv "$PHP_INI_DIR/php.ini-development" "$PHP_INI_DIR/php.ini"
+ENV APACHE_DOCUMENT_ROOT=/home/web/public \
+    TZ=Europe/Paris \
+    PHP_CHARSET=utf-8 \
+    DEBIAN_FRONTEND=noninteractive
 
-#Probably not needed for Symfony
-RUN pear config-set php_ini /usr/local/etc/php/php.ini
-RUN pecl config-set php_ini /usr/local/etc/php/php.ini
+# Apache + PHP base configuration shared by dev/prod targets.
+RUN sed -ri -e 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/sites-available/*.conf \
+    && sed -ri -e 's!/var/www/!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/apache2.conf /etc/apache2/conf-available/*.conf \
+    && a2enmod rewrite \
+    && mv "$PHP_INI_DIR/php.ini-development" "$PHP_INI_DIR/php.ini" \
+    && pear config-set php_ini /usr/local/etc/php/php.ini \
+    && pecl config-set php_ini /usr/local/etc/php/php.ini
 
-RUN  apt clean && apt update && apt install -y \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        cron \
+        curl \
+        gettext \
+        git \
+        libbz2-dev \
+        libcurl4-openssl-dev \
+        libicu-dev \
         libmagickwand-dev \
-        libyaml-dev \
         libpng-dev \
-        zlib1g-dev \
-        libzip-dev \
+        libssh2-1 \
+        libssh2-1-dev \
+        libssl-dev \
         libxml2-dev \
         libxslt-dev \
-        libbz2-dev \
-        libssl-dev \
-        libcurl4-openssl-dev \
-        pdftk \
-        vim \
-        wget \
-        iproute2 \
-        iputils-ping \
-        git \
-        unzip \
-        libssh2-1 libssh2-1-dev \
+        libyaml-dev \
+        libzip-dev \
         locales \
-        gettext \
         mariadb-client \
-        nano \
-        gnupg \
-        cron \
-#        python3-pip \
-        nodejs npm \
-#        php-xml \
-        && apt clean \
-        && rm -rf /var/lib/apt/lists/*
+        pdftk \
+        unzip \
+        zlib1g-dev \
+    && rm -rf /var/lib/apt/lists/*
 
-# Node
-#SET command = "alias node=nodejs";
-## Ajoute la ligne $command dans le fichier /root/.bashrc
-#RUN echo $command >> /root/.bashrc
+RUN docker-php-ext-configure gd --with-jpeg --with-freetype \
+    && docker-php-ext-configure intl \
+    && docker-php-ext-install -j"$(nproc)" \
+        bcmath \
+        bz2 \
+        calendar \
+        curl \
+        exif \
+        gd \
+        gettext \
+        intl \
+        mysqli \
+        pcntl \
+        pdo_mysql \
+        shmop \
+        soap \
+        sockets \
+        sysvmsg \
+        sysvsem \
+        sysvshm \
+        xsl \
+        zip \
+    && pecl install yaml igbinary \
+    && docker-php-ext-enable yaml igbinary
 
-
-## Php extensions
-RUN docker-php-ext-configure gd --with-jpeg --with-freetype
-RUN docker-php-ext-configure intl
-RUN docker-php-ext-install pdo_mysql gettext bcmath calendar exif mysqli pcntl shmop sockets sysvmsg sysvsem sysvshm gd zip xsl bz2 soap curl intl
-RUN pecl install xdebug-3.3.1 && docker-php-ext-enable xdebug
-RUN pecl install yaml && docker-php-ext-enable yaml
-RUN pecl install igbinary && docker-php-ext-enable igbinary
-RUN a2enmod rewrite
-
-# Apache config
 COPY "apache-conf/ports.conf" "/etc/apache2"
 COPY "apache-conf/000-default.conf" "/etc/apache2/sites-available"
-EXPOSE 80
-RUN ln -s /usr/local/bin/php /usr/bin/php
-
-# Php config
 COPY "php-conf/000-main.ini" "/usr/local/etc/php/conf.d/"
-COPY "php-conf/001-xdebug.ini" "/usr/local/etc/php/conf.d/"
+COPY "sh/start.sh" "/usr/local/bin/start.sh"
 
-# Composer 2.2
-COPY --from=composer:2.2 /usr/bin/composer /usr/local/bin/composer
-
-# ssl
-#RUN mkdir -p /etc/apache2/ssl/
-#COPY ssl/ssl.crt /etc/apache2/ssl/ssl.crt
-#COPY ssl/ssl.key /etc/apache2/ssl/ssl.key
-#COPY ssl/ssl.conf /etc/apache2/conf-enabled/10-ssl.conf
-#RUN a2enmod ssl
-#EXPOSE 443
-
-
-# Symfony CLI
-RUN wget https://get.symfony.com/cli/installer -O - | bash
-RUN curl -sS https://get.symfony.com/cli/installer | bash
-RUN mv /root/.symfony5/bin/symfony /usr/local/bin/symfony
-
-
-# Start
-COPY sh/start.sh /tmp/start.sh
-RUN chmod 777 /tmp/start.sh
-CMD ["/tmp/start.sh"]
-
-# Locales
-RUN sed -i -e 's/# en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen \
+RUN chmod 755 /usr/local/bin/start.sh \
+    && ln -sf /usr/local/bin/php /usr/bin/php \
+    && sed -i -e 's/# en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen \
     && sed -i -e 's/# fr_FR.UTF-8 UTF-8/fr_FR.UTF-8 UTF-8/' /etc/locale.gen \
     && locale-gen
-ENV LC_ALL=fr_FR.UTF-8
-ENV LANG=fr_FR.UTF-8
-ENV LANGUAGE=fr_FR:fr
 
-# Python
-#ENV PYTHONUNBUFFERED=1
-#RUN pip3 install --no-cache --upgrade pip setuptools
+ENV LC_ALL=fr_FR.UTF-8 \
+    LANG=fr_FR.UTF-8 \
+    LANGUAGE=fr_FR:fr
 
-WORKDIR /home/web/
+WORKDIR /home/web
+EXPOSE 80
+CMD ["/usr/local/bin/start.sh"]
+
+FROM base AS dev
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        gnupg \
+        iproute2 \
+        iputils-ping \
+        nano \
+        nodejs \
+        npm \
+        vim \
+        wget \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN pecl install xdebug \
+    && docker-php-ext-enable xdebug
+
+COPY "php-conf/001-xdebug.ini" "/usr/local/etc/php/conf.d/"
+COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
+
+RUN curl -fsSL https://get.symfony.com/cli/installer | bash \
+    && SYMFONY_BIN="$(find /root -type f -path '*/.symfony*/bin/symfony' | head -n 1)" \
+    && mv "$SYMFONY_BIN" /usr/local/bin/symfony
+
+FROM base AS prod
